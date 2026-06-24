@@ -1,16 +1,29 @@
 export type U8g2WidgetType =
   | 'label'
+  | 'value'
   | 'frame'
   | 'box'
-  | 'rframe'
   | 'line'
   | 'hline'
-  | 'circle'
-  | 'disc'
   | 'progress'
   | 'button'
   | 'checkbox'
-  | 'bitmap';
+  | 'toggle'
+  | 'slider'
+  | 'icon';
+
+export type U8g2ClickActionType = 'none' | 'gotoPage';
+export type U8g2PageAnchorSide = 'top' | 'right' | 'bottom' | 'left';
+
+export interface U8g2ClickAction {
+  type: U8g2ClickActionType;
+  targetPageId?: string;
+  targetAnchor?: U8g2PageAnchorSide;
+}
+
+export interface U8g2WidgetEvents {
+  click?: U8g2ClickAction;
+}
 
 export interface U8g2Widget {
   id: string;
@@ -26,16 +39,26 @@ export interface U8g2Widget {
   value: number;
   min: number;
   max: number;
+  step: number;
   checked: boolean;
   visible: boolean;
   locked: boolean;
+  events: U8g2WidgetEvents;
+}
+
+export interface U8g2Page {
+  id: string;
+  name: string;
+  x: number;
+  y: number;
+  widgets: U8g2Widget[];
 }
 
 export interface U8g2Project {
   name: string;
   width: number;
   height: number;
-  widgets: U8g2Widget[];
+  pages: U8g2Page[];
 }
 
 export interface PaletteItem {
@@ -70,7 +93,50 @@ export const U8G2_WIDGET_PALETTE: PaletteItem[] = [
     type: 'label',
     label: '文本',
     mark: 'T',
-    defaults: widgetDefaults({ x: 6, y: 5, w: 44, h: 10, text: 'READY' })
+    defaults: widgetDefaults({ x: 6, y: 5, w: 56, h: 10, text: 'READY' })
+  },
+  {
+    type: 'value',
+    label: '数值',
+    mark: '42',
+    defaults: widgetDefaults({ x: 8, y: 20, w: 48, h: 12, value: 42 })
+  },
+  {
+    type: 'button',
+    label: '按钮',
+    mark: 'OK',
+    defaults: widgetDefaults({
+      x: 72,
+      y: 42,
+      w: 42,
+      h: 16,
+      radius: 3,
+      text: 'OK'
+    })
+  },
+  {
+    type: 'checkbox',
+    label: '勾选',
+    mark: '✓',
+    defaults: widgetDefaults({ x: 8, y: 34, w: 58, h: 12, text: 'AUTO', checked: true })
+  },
+  {
+    type: 'toggle',
+    label: '开关',
+    mark: 'SW',
+    defaults: widgetDefaults({ x: 8, y: 44, w: 60, h: 12, text: 'ON' })
+  },
+  {
+    type: 'slider',
+    label: '滑块',
+    mark: '↔',
+    defaults: widgetDefaults({ x: 8, y: 48, w: 80, h: 12, value: 40, step: 5 })
+  },
+  {
+    type: 'progress',
+    label: '进度',
+    mark: '%',
+    defaults: widgetDefaults({ x: 8, y: 45, w: 76, h: 9, value: 62 })
   },
   {
     type: 'frame',
@@ -85,12 +151,6 @@ export const U8G2_WIDGET_PALETTE: PaletteItem[] = [
     defaults: widgetDefaults({ x: 8, y: 10, w: 28, h: 12 })
   },
   {
-    type: 'rframe',
-    label: '圆角',
-    mark: '▢',
-    defaults: widgetDefaults({ x: 8, y: 10, w: 48, h: 20, radius: 3 })
-  },
-  {
     type: 'line',
     label: '斜线',
     mark: '/',
@@ -103,40 +163,10 @@ export const U8G2_WIDGET_PALETTE: PaletteItem[] = [
     defaults: widgetDefaults({ x: 8, y: 28, w: 54, h: 1 })
   },
   {
-    type: 'circle',
-    label: '圆形',
-    mark: '○',
-    defaults: widgetDefaults({ x: 16, y: 12, w: 18, h: 18 })
-  },
-  {
-    type: 'disc',
-    label: '圆点',
-    mark: '●',
-    defaults: widgetDefaults({ x: 18, y: 14, w: 14, h: 14 })
-  },
-  {
-    type: 'progress',
-    label: '进度',
-    mark: '%',
-    defaults: widgetDefaults({ x: 8, y: 45, w: 76, h: 9, value: 62 })
-  },
-  {
-    type: 'button',
-    label: '按钮',
-    mark: 'OK',
-    defaults: widgetDefaults({ x: 72, y: 42, w: 42, h: 16, radius: 3, text: 'OK' })
-  },
-  {
-    type: 'checkbox',
-    label: '勾选',
-    mark: '✓',
-    defaults: widgetDefaults({ x: 8, y: 34, w: 54, h: 10, text: 'AUTO', checked: true })
-  },
-  {
-    type: 'bitmap',
-    label: '位图',
-    mark: 'IMG',
-    defaults: widgetDefaults({ x: 96, y: 8, w: 20, h: 16, text: 'icon' })
+    type: 'icon',
+    label: '图标',
+    mark: 'ICO',
+    defaults: widgetDefaults({ x: 96, y: 8, w: 16, h: 16, text: 'icon' })
   }
 ];
 
@@ -160,78 +190,225 @@ export function createWidgetFromPalette(
   };
 }
 
+export function createPage(id: string, name: string, index: number): U8g2Page {
+  return {
+    id,
+    name,
+    x: 42 + index * 620,
+    y: 52 + (index % 2) * 380,
+    widgets: []
+  };
+}
+
 export function createStarterProject(): U8g2Project {
+  const homeWidgets: U8g2Widget[] = [
+    starterWidget({
+      id: 'w-title',
+      type: 'label',
+      name: '标题',
+      x: 5,
+      y: 5,
+      w: 64,
+      h: 10,
+      text: 'SENSOR',
+      font: 'u8g2_font_6x10_tf'
+    }),
+    starterWidget({
+      id: 'w-panel',
+      type: 'frame',
+      name: '主面板',
+      x: 3,
+      y: 2,
+      w: 122,
+      h: 60,
+      radius: 4
+    }),
+    starterWidget({
+      id: 'w-value',
+      type: 'label',
+      name: '数值',
+      x: 10,
+      y: 24,
+      w: 54,
+      h: 14,
+      text: '23.8 C',
+      font: 'u8g2_font_7x14_tf'
+    }),
+    starterWidget({
+      id: 'w-progress',
+      type: 'progress',
+      name: '电量',
+      x: 73,
+      y: 10,
+      w: 42,
+      h: 9,
+      value: 76
+    }),
+    starterWidget({
+      id: 'w-auto',
+      type: 'checkbox',
+      name: '自动模式',
+      x: 73,
+      y: 32,
+      w: 46,
+      h: 10,
+      text: 'AUTO',
+      checked: true
+    }),
+    starterWidget({
+      id: 'w-settings',
+      type: 'button',
+      name: '设置按钮',
+      x: 74,
+      y: 44,
+      w: 38,
+      h: 13,
+      radius: 2,
+      text: 'SET',
+      events: { click: { type: 'gotoPage', targetPageId: 'page-settings' } }
+    })
+  ];
+
+  const settingsWidgets: U8g2Widget[] = [
+    starterWidget({
+      id: 'w-settings-title',
+      type: 'label',
+      name: '设置标题',
+      x: 5,
+      y: 6,
+      w: 80,
+      h: 10,
+      text: 'SETTINGS'
+    }),
+    starterWidget({
+      id: 'w-brightness',
+      type: 'slider',
+      name: '亮度',
+      x: 10,
+      y: 25,
+      w: 90,
+      h: 12,
+      value: 65,
+      step: 5
+    }),
+    starterWidget({
+      id: 'w-back',
+      type: 'button',
+      name: '返回按钮',
+      x: 77,
+      y: 45,
+      w: 40,
+      h: 14,
+      radius: 2,
+      text: 'BACK',
+      events: { click: { type: 'gotoPage', targetPageId: 'page-home' } }
+    })
+  ];
+
   return {
     name: 'U8g2Dashboard',
     width: 128,
     height: 64,
-    widgets: [
-      starterWidget({
-          id: 'w-title',
-          type: 'label',
-          name: '标题',
-          x: 5,
-          y: 5,
-          w: 64,
-          h: 10,
-          text: 'SENSOR',
-          font: 'u8g2_font_6x10_tf'
-      }),
-      starterWidget({
-          id: 'w-frame',
-          type: 'rframe',
-          name: '主面板',
-          x: 3,
-          y: 2,
-          w: 122,
-          h: 60,
-          radius: 4
-      }),
-      starterWidget({
-          id: 'w-value',
-          type: 'label',
-          name: '数值',
-          x: 10,
-          y: 24,
-          w: 54,
-          h: 14,
-          text: '23.8 C',
-          font: 'u8g2_font_7x14_tf'
-      }),
-      starterWidget({
-          id: 'w-progress',
-          type: 'progress',
-          name: '电量',
-          x: 73,
-          y: 10,
-          w: 42,
-          h: 9,
-          value: 76
-      }),
-      starterWidget({
-          id: 'w-check',
-          type: 'checkbox',
-          name: '自动模式',
-          x: 73,
-          y: 32,
-          w: 46,
-          h: 9,
-          text: 'AUTO',
-          checked: true
-      }),
-      starterWidget({
-          id: 'w-button',
-          type: 'button',
-          name: '确认键',
-          x: 74,
-          y: 44,
-          w: 38,
-          h: 13,
-          radius: 2,
-          text: 'SET'
-      })
+    pages: [
+      { id: 'page-home', name: 'Home', x: 48, y: 56, widgets: homeWidgets },
+      { id: 'page-settings', name: 'Settings', x: 660, y: 56, widgets: settingsWidgets }
     ]
   };
+}
+
+type ImportPage = Partial<Omit<U8g2Page, 'widgets'>> & { widgets?: unknown[] };
+
+export function migrateProject(input: Partial<U8g2Project> & { widgets?: unknown[]; pages?: ImportPage[] }): U8g2Project {
+  const starter = createStarterProject();
+  const width = Number(input.width ?? starter.width);
+  const height = Number(input.height ?? starter.height);
+  const pages: ImportPage[] = Array.isArray(input.pages)
+    ? input.pages
+    : [
+        {
+          id: 'page-main',
+          name: 'Main',
+          x: 48,
+          y: 56,
+          widgets: Array.isArray(input.widgets) ? input.widgets : []
+        }
+      ];
+
+  return {
+    name: String(input.name ?? starter.name),
+    width,
+    height,
+    pages: pages.map((page, index) => normalizePageLike(page, index))
+  };
+}
+
+function normalizePageLike(page: ImportPage, index: number): U8g2Page {
+  return {
+    id: String(page.id || `page-${index + 1}`),
+    name: String(page.name || `Page ${index + 1}`),
+    x: Number.isFinite(Number(page.x)) ? Number(page.x) : 48 + index * 620,
+    y: Number.isFinite(Number(page.y)) ? Number(page.y) : 56,
+    widgets: Array.isArray(page.widgets)
+      ? page.widgets.map((widget, widgetIndex) => normalizeWidgetLike(widget, widgetIndex))
+      : []
+  };
+}
+
+function normalizeWidgetLike(widget: unknown, index: number): U8g2Widget {
+  const source = isRecord(widget) ? widget : {};
+  const typed = source as Partial<U8g2Widget>;
+  const type = coerceWidgetType(typed.type);
+  return {
+    ...widgetDefaults(),
+    ...typed,
+    id: String(typed.id || `w-${index + 1}`),
+    type,
+    name: String(typed.name || `${type}${index + 1}`),
+    events: normalizeEvents(typed.events)
+  };
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null;
+}
+
+function normalizeEvents(events: U8g2WidgetEvents | undefined): U8g2WidgetEvents {
+  if (!events?.click || events.click.type !== 'gotoPage' || !events.click.targetPageId) {
+    return {};
+  }
+
+  return {
+    click: {
+      type: 'gotoPage',
+      targetPageId: String(events.click.targetPageId),
+      targetAnchor: normalizeAnchorSide(events.click.targetAnchor)
+    }
+  };
+}
+
+function normalizeAnchorSide(side: unknown): U8g2PageAnchorSide | undefined {
+  return side === 'top' || side === 'right' || side === 'bottom' || side === 'left'
+    ? side
+    : undefined;
+}
+
+function coerceWidgetType(type: unknown): U8g2WidgetType {
+  const known = U8G2_WIDGET_PALETTE.some((item) => item.type === type);
+  if (known) {
+    return type as U8g2WidgetType;
+  }
+
+  if (type === 'rframe') {
+    return 'frame';
+  }
+  if (type === 'bitmap') {
+    return 'icon';
+  }
+  if (type === 'circle' || type === 'disc') {
+    return 'icon';
+  }
+
+  return 'label';
 }
 
 function starterWidget(
@@ -239,7 +416,8 @@ function starterWidget(
 ): U8g2Widget {
   return {
     ...widgetDefaults(),
-    ...overrides
+    ...overrides,
+    events: normalizeEvents(overrides.events)
   };
 }
 
@@ -257,9 +435,11 @@ function widgetDefaults(
     value: 50,
     min: 0,
     max: 100,
+    step: 1,
     checked: false,
     visible: true,
     locked: false,
+    events: {},
     ...overrides
   };
 }

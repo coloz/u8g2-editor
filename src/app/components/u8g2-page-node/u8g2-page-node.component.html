@@ -1,0 +1,317 @@
+@if (data; as node) {
+  <div
+    class="x6-page-card"
+    [class.active]="node.page.id === node.selectedPageId"
+    [attr.data-page-id]="node.page.id"
+    [style.width.px]="pageCardWidth(node)"
+    [style.height.px]="pageCardHeight(node)"
+  >
+    <div
+      class="page-anchor page-anchor-top"
+      [attr.data-page-id]="node.page.id"
+      data-anchor-side="top"
+      title="连接到上边"
+    ></div>
+    <div
+      class="page-anchor page-anchor-right"
+      [attr.data-page-id]="node.page.id"
+      data-anchor-side="right"
+      title="连接到右边"
+    ></div>
+    <div
+      class="page-anchor page-anchor-bottom"
+      [attr.data-page-id]="node.page.id"
+      data-anchor-side="bottom"
+      title="连接到下边"
+    ></div>
+    <div
+      class="page-anchor page-anchor-left"
+      [attr.data-page-id]="node.page.id"
+      data-anchor-side="left"
+      title="连接到左边"
+    ></div>
+
+    <header class="x6-page-header">
+      <div>
+        <strong>{{ node.page.name }}</strong>
+        <span>{{ node.page.widgets.length }} widgets</span>
+      </div>
+      <small>{{ node.page.id }}</small>
+    </header>
+
+    <div class="x6-page-screen-wrap">
+      <svg
+        class="x6-page-screen"
+        [attr.data-page-screen-id]="node.page.id"
+        [attr.viewBox]="'0 0 ' + node.projectWidth + ' ' + node.projectHeight"
+        [attr.width]="node.projectWidth * node.pageScale"
+        [attr.height]="node.projectHeight * node.pageScale"
+      >
+        <defs>
+          <pattern
+            [attr.id]="minorGridId(node.page.id)"
+            width="1"
+            height="1"
+            patternUnits="userSpaceOnUse"
+          >
+            <path class="minor-grid-line" d="M 1 0 L 0 0 0 1"></path>
+          </pattern>
+          <pattern
+            [attr.id]="majorGridId(node.page.id)"
+            width="8"
+            height="8"
+            patternUnits="userSpaceOnUse"
+          >
+            <path class="major-grid-line" d="M 8 0 L 0 0 0 8"></path>
+          </pattern>
+        </defs>
+
+        <rect class="screen-bg" [attr.width]="node.projectWidth" [attr.height]="node.projectHeight"></rect>
+        <rect
+          class="minor-grid"
+          [attr.fill]="'url(#' + minorGridId(node.page.id) + ')'"
+          [attr.width]="node.projectWidth"
+          [attr.height]="node.projectHeight"
+        ></rect>
+        <rect
+          class="major-grid"
+          [attr.fill]="'url(#' + majorGridId(node.page.id) + ')'"
+          [attr.width]="node.projectWidth"
+          [attr.height]="node.projectHeight"
+        ></rect>
+
+        @for (widget of node.page.widgets; track widget.id) {
+          @if (widget.visible) {
+            <g
+              class="x6-widget"
+              [class.selected]="widget.id === node.selectedWidgetId"
+              [class.locked]="widget.locked"
+              [class.linked]="widget.events.click?.targetPageId"
+              [attr.data-page-id]="node.page.id"
+              [attr.data-widget-id]="widget.id"
+            >
+              @switch (widget.type) {
+                @case ('label') {
+                  <text
+                    class="mono-text"
+                    [attr.x]="widgetTextX(widget)"
+                    [attr.y]="widgetTextY(widget)"
+                    [style.font-size.px]="fontPreviewSize(widget)"
+                  >
+                    {{ widget.text }}
+                  </text>
+                }
+                @case ('value') {
+                  <text
+                    class="mono-text"
+                    [attr.x]="widgetTextX(widget)"
+                    [attr.y]="widgetTextY(widget)"
+                    [style.font-size.px]="fontPreviewSize(widget)"
+                  >
+                    {{ widget.value }}
+                  </text>
+                }
+                @case ('frame') {
+                  <rect
+                    class="stroke-shape"
+                    [attr.x]="widget.x"
+                    [attr.y]="widget.y"
+                    [attr.width]="widget.w"
+                    [attr.height]="widget.h"
+                    [attr.rx]="widget.radius"
+                  ></rect>
+                }
+                @case ('box') {
+                  <rect
+                    class="fill-shape"
+                    [attr.x]="widget.x"
+                    [attr.y]="widget.y"
+                    [attr.width]="widget.w"
+                    [attr.height]="widget.h"
+                    [attr.rx]="widget.radius"
+                  ></rect>
+                }
+                @case ('line') {
+                  <line
+                    class="stroke-shape"
+                    [attr.x1]="widget.x"
+                    [attr.y1]="widget.y"
+                    [attr.x2]="widget.x + widget.w"
+                    [attr.y2]="widget.y + widget.h"
+                  ></line>
+                }
+                @case ('hline') {
+                  <line
+                    class="stroke-shape"
+                    [attr.x1]="widget.x"
+                    [attr.y1]="widget.y"
+                    [attr.x2]="widget.x + widget.w"
+                    [attr.y2]="widget.y"
+                  ></line>
+                }
+                @case ('progress') {
+                  <rect
+                    class="stroke-shape"
+                    [attr.x]="widget.x"
+                    [attr.y]="widget.y"
+                    [attr.width]="widget.w"
+                    [attr.height]="widget.h"
+                  ></rect>
+                  <rect
+                    class="fill-shape"
+                    [attr.x]="widget.x + 1"
+                    [attr.y]="widget.y + 1"
+                    [attr.width]="progressWidth(widget)"
+                    [attr.height]="widget.h - 2"
+                  ></rect>
+                }
+                @case ('button') {
+                  <rect
+                    class="stroke-shape"
+                    [class.fill-shape]="widget.checked"
+                    [attr.x]="widget.x"
+                    [attr.y]="widget.y"
+                    [attr.width]="widget.w"
+                    [attr.height]="widget.h"
+                    [attr.rx]="widget.radius"
+                  ></rect>
+                  <text
+                    class="mono-text"
+                    [class.inverted-text]="widget.checked"
+                    [attr.x]="widgetTextX(widget)"
+                    [attr.y]="widgetTextY(widget)"
+                    [style.font-size.px]="fontPreviewSize(widget)"
+                  >
+                    {{ widget.text }}
+                  </text>
+                }
+                @case ('checkbox') {
+                  <rect
+                    class="stroke-shape"
+                    [attr.x]="widget.x"
+                    [attr.y]="widget.y + 1"
+                    width="8"
+                    height="8"
+                  ></rect>
+                  @if (widget.checked) {
+                    <path class="stroke-shape" [attr.d]="checkboxPath(widget)"></path>
+                  }
+                  <text
+                    class="mono-text"
+                    [attr.x]="widget.x + 12"
+                    [attr.y]="widget.y + 9"
+                    [style.font-size.px]="fontPreviewSize(widget)"
+                  >
+                    {{ widget.text }}
+                  </text>
+                }
+                @case ('toggle') {
+                  <rect
+                    class="stroke-shape"
+                    [attr.x]="widget.x"
+                    [attr.y]="widget.y + 1"
+                    width="22"
+                    height="10"
+                    rx="5"
+                  ></rect>
+                  <circle
+                    class="fill-shape"
+                    [attr.cx]="widget.x + (widget.checked ? 16 : 6)"
+                    [attr.cy]="widget.y + 6"
+                    r="3"
+                  ></circle>
+                  <text
+                    class="mono-text"
+                    [attr.x]="widget.x + 26"
+                    [attr.y]="widget.y + 9"
+                    [style.font-size.px]="fontPreviewSize(widget)"
+                  >
+                    {{ widget.text }}
+                  </text>
+                }
+                @case ('slider') {
+                  <line
+                    class="stroke-shape"
+                    [attr.x1]="widget.x + 2"
+                    [attr.y1]="widget.y + widget.h / 2"
+                    [attr.x2]="widget.x + widget.w - 2"
+                    [attr.y2]="widget.y + widget.h / 2"
+                  ></line>
+                  <rect
+                    class="fill-shape"
+                    [attr.x]="sliderKnobX(widget)"
+                    [attr.y]="widget.y + widget.h / 2 - 3"
+                    width="5"
+                    height="7"
+                  ></rect>
+                }
+                @case ('icon') {
+                  <rect
+                    class="stroke-shape"
+                    [attr.x]="widget.x"
+                    [attr.y]="widget.y"
+                    [attr.width]="widget.w"
+                    [attr.height]="widget.h"
+                  ></rect>
+                  <line
+                    class="stroke-shape"
+                    [attr.x1]="widget.x"
+                    [attr.y1]="widget.y"
+                    [attr.x2]="widget.x + widget.w"
+                    [attr.y2]="widget.y + widget.h"
+                  ></line>
+                  <line
+                    class="stroke-shape"
+                    [attr.x1]="widget.x + widget.w"
+                    [attr.y1]="widget.y"
+                    [attr.x2]="widget.x"
+                    [attr.y2]="widget.y + widget.h"
+                  ></line>
+                }
+              }
+
+              <rect
+                class="widget-hitbox"
+                [attr.x]="widgetHitX(widget)"
+                [attr.y]="widgetHitY(widget)"
+                [attr.width]="widget.w + 2"
+                [attr.height]="widgetHitHeight(widget)"
+              ></rect>
+
+              @if (widget.id === node.selectedWidgetId) {
+                <rect
+                  class="selection-box"
+                  [attr.x]="widget.x"
+                  [attr.y]="widget.y"
+                  [attr.width]="widget.w"
+                  [attr.height]="widget.h"
+                ></rect>
+                <rect
+                  class="resize-handle"
+                  [attr.data-page-id]="node.page.id"
+                  [attr.data-widget-id]="widget.id"
+                  [attr.x]="widget.x + widget.w - 2"
+                  [attr.y]="widget.y + widget.h - 2"
+                  width="4"
+                  height="4"
+                ></rect>
+              }
+
+              @if (canEmitClick(widget) && (widget.id === node.selectedWidgetId || widget.events.click?.targetPageId)) {
+                <circle
+                  class="event-port"
+                  [class.connected]="widget.events.click?.targetPageId"
+                  [attr.data-page-id]="node.page.id"
+                  [attr.data-widget-id]="widget.id"
+                  [attr.cx]="widget.x + widget.w + 2"
+                  [attr.cy]="widget.y + widget.h / 2"
+                  r="2.3"
+                ></circle>
+              }
+            </g>
+          }
+        }
+      </svg>
+    </div>
+  </div>
+}

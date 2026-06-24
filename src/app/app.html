@@ -3,15 +3,70 @@
     <header class="brand">
       <div>
         <h1>U8g2 UI Editor</h1>
-        <p>12864 monochrome workspace</p>
+        <p>X6 flow workspace for pages, widgets and events</p>
       </div>
       <button class="icon-button" type="button" title="恢复示例" (click)="resetDemo()">↺</button>
     </header>
 
+    <section class="panel project-panel">
+      <div class="panel-title">
+        <span>项目</span>
+        <small>{{ projectStats().pages }} pages</small>
+      </div>
+      <div class="project-fields">
+        <label>
+          <span>名称</span>
+          <input
+            type="text"
+            [ngModel]="project().name"
+            (ngModelChange)="updateProjectField('name', $event)"
+          />
+        </label>
+        <div class="size-row">
+          <label>
+            <span>宽</span>
+            <input
+              type="number"
+              min="32"
+              max="256"
+              [ngModel]="project().width"
+              (ngModelChange)="updateProjectField('width', $event)"
+            />
+          </label>
+          <label>
+            <span>高</span>
+            <input
+              type="number"
+              min="16"
+              max="128"
+              [ngModel]="project().height"
+              (ngModelChange)="updateProjectField('height', $event)"
+            />
+          </label>
+        </div>
+        <div class="preset-buttons">
+          <button
+            type="button"
+            [class.active]="project().width === 128 && project().height === 64"
+            (click)="applySizePreset(128, 64)"
+          >
+            128x64
+          </button>
+          <button
+            type="button"
+            [class.active]="project().width === 128 && project().height === 128"
+            (click)="applySizePreset(128, 128)"
+          >
+            128x128
+          </button>
+        </div>
+      </div>
+    </section>
+
     <section class="panel">
       <div class="panel-title">
         <span>组件</span>
-        <small>{{ projectStats().count }} items</small>
+        <small>{{ projectStats().widgets }} widgets</small>
       </div>
       <div class="palette">
         @for (item of palette; track item.type) {
@@ -28,288 +83,36 @@
         }
       </div>
     </section>
-
   </aside>
 
   <section class="stage">
     <div class="topbar">
-      <div class="project-strip">
-        <label>
-          <span>项目</span>
-          <input
-            type="text"
-            [ngModel]="project().name"
-            (ngModelChange)="updateProjectField('name', $event)"
-          />
-        </label>
-        <label>
-          <span>宽</span>
-          <input
-            type="number"
-            min="32"
-            max="256"
-            [ngModel]="project().width"
-            (ngModelChange)="updateProjectField('width', $event)"
-          />
-        </label>
-        <label>
-          <span>高</span>
-          <input
-            type="number"
-            min="16"
-            max="128"
-            [ngModel]="project().height"
-            (ngModelChange)="updateProjectField('height', $event)"
-          />
-        </label>
-        <div class="size-presets" role="group" aria-label="屏幕尺寸预设">
-          <span>尺寸</span>
-          <div class="preset-buttons">
-            <button
-              class="preset-button"
-              type="button"
-              [class.active]="project().width === 128 && project().height === 64"
-              [attr.aria-pressed]="project().width === 128 && project().height === 64"
-              (click)="applySizePreset(128, 64)"
-            >
-              128x64
-            </button>
-            <button
-              class="preset-button"
-              type="button"
-              [class.active]="project().width === 128 && project().height === 128"
-              [attr.aria-pressed]="project().width === 128 && project().height === 128"
-              (click)="applySizePreset(128, 128)"
-            >
-              128x128
-            </button>
-          </div>
-        </div>
+      <div class="status-strip">
+        <strong>{{ selectedPage().name || '未选择页面' }}</strong>
+        <span>{{ project().width }} x {{ project().height }}</span>
+        <span>{{ projectStats().visible }} visible</span>
+        <span>{{ projectStats().links }} links</span>
+        <span>{{ zoomPercent() }}%</span>
       </div>
       <div class="file-actions">
-        <input #importInput type="file" accept=".json,.u8g2-ui.json" (change)="importProject($event)" />
+        <input
+          #importInput
+          type="file"
+          accept=".json,.u8g2-ui.json"
+          (change)="importProject($event)"
+        />
+        <button type="button" (click)="addPage()">新增 page</button>
         <button type="button" (click)="importInput.click()">导入</button>
         <button type="button" (click)="downloadProjectJson()">保存 JSON</button>
       </div>
     </div>
 
-    <div class="canvas-wrap">
-      <div class="canvas-shell">
-        <svg
-          #screenCanvas
-          class="screen"
-          [attr.viewBox]="'0 0 ' + project().width + ' ' + project().height"
-          role="img"
-          aria-label="U8g2 screen preview"
-          (pointerdown)="onCanvasPointerDown($event)"
-          (mousedown)="onCanvasPointerDown($event)"
-          (dragover)="onCanvasDragOver($event)"
-          (drop)="onCanvasDrop($event)"
-        >
-          <defs>
-            <pattern id="minor-grid" width="1" height="1" patternUnits="userSpaceOnUse">
-              <path d="M 1 0 L 0 0 0 1" />
-            </pattern>
-            <pattern id="major-grid" width="8" height="8" patternUnits="userSpaceOnUse">
-              <path d="M 8 0 L 0 0 0 8" />
-            </pattern>
-          </defs>
-
-          <rect class="screen-bg" [attr.width]="project().width" [attr.height]="project().height"></rect>
-          <rect class="minor-grid" [attr.width]="project().width" [attr.height]="project().height"></rect>
-          <rect class="major-grid" [attr.width]="project().width" [attr.height]="project().height"></rect>
-
-          @for (widget of widgets(); track widget.id) {
-            @if (widget.visible) {
-              <g
-                class="widget"
-                [attr.data-widget-id]="widget.id"
-                [class.selected]="widget.id === selectedId()"
-                [class.locked]="widget.locked"
-                (click)="selectWidget(widget.id); $event.stopPropagation()"
-              >
-                @switch (widget.type) {
-                  @case ('label') {
-                    <text
-                      class="mono-text"
-                      [attr.x]="widget.x"
-                      [attr.y]="widgetTextY(widget)"
-                      [style.font-size.px]="fontPreviewSize(widget)"
-                    >
-                      {{ widget.text }}
-                    </text>
-                  }
-                  @case ('frame') {
-                    <rect
-                      class="stroke-shape"
-                      [attr.x]="widget.x"
-                      [attr.y]="widget.y"
-                      [attr.width]="widget.w"
-                      [attr.height]="widget.h"
-                    ></rect>
-                  }
-                  @case ('box') {
-                    <rect
-                      class="fill-shape"
-                      [attr.x]="widget.x"
-                      [attr.y]="widget.y"
-                      [attr.width]="widget.w"
-                      [attr.height]="widget.h"
-                    ></rect>
-                  }
-                  @case ('rframe') {
-                    <rect
-                      class="stroke-shape"
-                      [attr.x]="widget.x"
-                      [attr.y]="widget.y"
-                      [attr.width]="widget.w"
-                      [attr.height]="widget.h"
-                      [attr.rx]="widget.radius"
-                    ></rect>
-                  }
-                  @case ('line') {
-                    <line
-                      class="stroke-shape"
-                      [attr.x1]="widget.x"
-                      [attr.y1]="widget.y"
-                      [attr.x2]="widget.x + widget.w"
-                      [attr.y2]="widget.y + widget.h"
-                    ></line>
-                  }
-                  @case ('hline') {
-                    <line
-                      class="stroke-shape"
-                      [attr.x1]="widget.x"
-                      [attr.y1]="widget.y"
-                      [attr.x2]="widget.x + widget.w"
-                      [attr.y2]="widget.y"
-                    ></line>
-                  }
-                  @case ('circle') {
-                    <circle
-                      class="stroke-shape"
-                      [attr.cx]="widget.x + widget.w / 2"
-                      [attr.cy]="widget.y + widget.h / 2"
-                      [attr.r]="circleRadius(widget)"
-                    ></circle>
-                  }
-                  @case ('disc') {
-                    <circle
-                      class="fill-shape"
-                      [attr.cx]="widget.x + widget.w / 2"
-                      [attr.cy]="widget.y + widget.h / 2"
-                      [attr.r]="circleRadius(widget)"
-                    ></circle>
-                  }
-                  @case ('progress') {
-                    <rect
-                      class="stroke-shape"
-                      [attr.x]="widget.x"
-                      [attr.y]="widget.y"
-                      [attr.width]="widget.w"
-                      [attr.height]="widget.h"
-                    ></rect>
-                    <rect
-                      class="fill-shape"
-                      [attr.x]="widget.x + 1"
-                      [attr.y]="widget.y + 1"
-                      [attr.width]="progressWidth(widget)"
-                      [attr.height]="widget.h - 2"
-                    ></rect>
-                  }
-                  @case ('button') {
-                    <rect
-                      class="stroke-shape"
-                      [class.fill-shape]="widget.checked"
-                      [attr.x]="widget.x"
-                      [attr.y]="widget.y"
-                      [attr.width]="widget.w"
-                      [attr.height]="widget.h"
-                      [attr.rx]="widget.radius"
-                    ></rect>
-                    <text
-                      class="mono-text"
-                      [class.inverted-text]="widget.checked"
-                      [attr.x]="widgetTextX(widget)"
-                      [attr.y]="widgetTextY(widget)"
-                      [style.font-size.px]="fontPreviewSize(widget)"
-                    >
-                      {{ widget.text }}
-                    </text>
-                  }
-                  @case ('checkbox') {
-                    <rect
-                      class="stroke-shape"
-                      [attr.x]="widget.x"
-                      [attr.y]="widget.y"
-                      width="7"
-                      height="7"
-                    ></rect>
-                    @if (widget.checked) {
-                      <path class="stroke-shape" [attr.d]="checkboxPath(widget)"></path>
-                    }
-                    <text
-                      class="mono-text"
-                      [attr.x]="widget.x + 10"
-                      [attr.y]="widget.y + 7"
-                      [style.font-size.px]="fontPreviewSize(widget)"
-                    >
-                      {{ widget.text }}
-                    </text>
-                  }
-                  @case ('bitmap') {
-                    <rect
-                      class="stroke-shape"
-                      [attr.x]="widget.x"
-                      [attr.y]="widget.y"
-                      [attr.width]="widget.w"
-                      [attr.height]="widget.h"
-                    ></rect>
-                    <line
-                      class="stroke-shape"
-                      [attr.x1]="widget.x"
-                      [attr.y1]="widget.y"
-                      [attr.x2]="widget.x + widget.w"
-                      [attr.y2]="widget.y + widget.h"
-                    ></line>
-                    <line
-                      class="stroke-shape"
-                      [attr.x1]="widget.x + widget.w"
-                      [attr.y1]="widget.y"
-                      [attr.x2]="widget.x"
-                      [attr.y2]="widget.y + widget.h"
-                    ></line>
-                  }
-                }
-
-                @if (widget.id === selectedId()) {
-                  <rect
-                    class="selection-box"
-                    [attr.x]="widget.x"
-                    [attr.y]="widget.y"
-                    [attr.width]="widget.w"
-                    [attr.height]="widget.h"
-                  ></rect>
-                  <rect
-                    class="resize-handle"
-                    [attr.x]="widget.x + widget.w - 2"
-                    [attr.y]="widget.y + widget.h - 2"
-                    width="4"
-                    height="4"
-                    (pointerdown)="startWidgetResize($event, widget)"
-                  ></rect>
-                }
-              </g>
-            }
-          }
-        </svg>
-      </div>
-      <div class="stage-footer">
-        <span>{{ project().width }} x {{ project().height }}</span>
-        <span>{{ projectStats().pixels }} pixels</span>
-        <span>u8g2-ui 0.1</span>
-      </div>
-    </div>
+    <div
+      #x6Container
+      class="x6-board"
+      (dragover)="onGraphDragOver($event)"
+      (drop)="onGraphDrop($event)"
+    ></div>
 
     @if (exportPanelOpen()) {
       <section class="panel code-panel stage-export-panel">
@@ -348,49 +151,67 @@
         [attr.aria-expanded]="exportPanelOpen()"
         (click)="toggleExportPanel()"
       >
-        导出
+        导出代码
       </button>
     </div>
   </section>
 
   <aside class="right-rail">
-    <section class="panel layers-panel" [class.collapsed]="layersCollapsed()">
+    <section class="panel pages-panel" [class.collapsed]="pagesCollapsed()">
       <div class="panel-title">
-        <span>图层</span>
+        <span>页面与图层</span>
         <div class="panel-title-actions">
           <small>{{ projectStats().visible }} visible</small>
           <button
             class="collapse-button"
             type="button"
-            title="折叠图层"
-            [attr.aria-expanded]="!layersCollapsed()"
-            (click)="toggleLayersCollapsed()"
+            title="折叠页面"
+            [attr.aria-expanded]="!pagesCollapsed()"
+            (click)="togglePagesCollapsed()"
           >
-            {{ layersCollapsed() ? '+' : '-' }}
+            {{ pagesCollapsed() ? '+' : '-' }}
           </button>
         </div>
       </div>
 
-      @if (!layersCollapsed()) {
-        <div class="layers">
-          @for (widget of widgets(); track widget.id; let index = $index) {
-            <div class="layer-item" [class.active]="widget.id === selectedId()">
-              <button class="layer-row" type="button" (click)="selectWidget(widget.id)">
-                <span class="layer-dot" [class.off]="!widget.visible"></span>
+      @if (!pagesCollapsed()) {
+        <div class="page-list">
+          @for (page of pages(); track page.id) {
+            <section class="page-list-item" [class.active]="page.id === selectedPageId()">
+              <button class="page-row" type="button" (click)="selectPage(page.id)">
+                <span class="page-dot"></span>
                 <span class="layer-summary">
-                  <span class="layer-name">{{ widget.name }}</span>
-                  <small>{{ widget.type }}</small>
+                  <span class="layer-name">{{ page.name }}</span>
+                  <small>{{ page.widgets.length }} widgets</small>
                 </span>
               </button>
-              @if (widget.id === selectedId()) {
-                <div class="layer-actions">
-                  <button type="button" title="上移" (click)="moveLayer(widget.id, -1)">↑</button>
-                  <button type="button" title="下移" (click)="moveLayer(widget.id, 1)">↓</button>
-                  <button type="button" title="复制" (click)="duplicateSelected()">⧉</button>
-                  <button type="button" title="删除" (click)="removeSelected()">×</button>
+              @if (page.id === selectedPageId()) {
+                <div class="layers">
+                  @for (widget of page.widgets; track widget.id) {
+                    <div class="layer-item" [class.active]="widget.id === selectedWidgetId()">
+                      <button class="layer-row" type="button" (click)="selectWidget(page.id, widget.id)">
+                        <span class="layer-dot" [class.off]="!widget.visible"></span>
+                        <span class="layer-summary">
+                          <span class="layer-name">{{ widget.name }}</span>
+                          <small>{{ widget.type }}</small>
+                        </span>
+                        @if (widget.events.click?.targetPageId) {
+                          <span class="link-badge">link</span>
+                        }
+                      </button>
+                      @if (widget.id === selectedWidgetId()) {
+                        <div class="layer-actions">
+                          <button type="button" title="上移" (click)="moveLayer(page.id, widget.id, -1)">↑</button>
+                          <button type="button" title="下移" (click)="moveLayer(page.id, widget.id, 1)">↓</button>
+                          <button type="button" title="复制" (click)="duplicateSelectedWidget()">⧉</button>
+                          <button type="button" title="删除" (click)="removeSelectedWidget()">×</button>
+                        </div>
+                      }
+                    </div>
+                  }
                 </div>
               }
-            </div>
+            </section>
           }
         </div>
       }
@@ -402,6 +223,8 @@
         <div class="panel-title-actions">
           @if (selectedWidget(); as widget) {
             <small>{{ widget.name }}</small>
+          } @else if (selectedPage(); as page) {
+            <small>{{ page.name }}</small>
           }
           <button
             class="collapse-button"
@@ -428,40 +251,22 @@
             </label>
             <label>
               <span>X</span>
-              <input
-                type="number"
-                [ngModel]="widget.x"
-                (ngModelChange)="updateWidgetField('x', $event)"
-              />
+              <input type="number" [ngModel]="widget.x" (ngModelChange)="updateWidgetField('x', $event)" />
             </label>
             <label>
               <span>Y</span>
-              <input
-                type="number"
-                [ngModel]="widget.y"
-                (ngModelChange)="updateWidgetField('y', $event)"
-              />
+              <input type="number" [ngModel]="widget.y" (ngModelChange)="updateWidgetField('y', $event)" />
             </label>
             <label>
               <span>W</span>
-              <input
-                type="number"
-                min="1"
-                [ngModel]="widget.w"
-                (ngModelChange)="updateWidgetField('w', $event)"
-              />
+              <input type="number" min="1" [ngModel]="widget.w" (ngModelChange)="updateWidgetField('w', $event)" />
             </label>
             <label>
               <span>H</span>
-              <input
-                type="number"
-                min="1"
-                [ngModel]="widget.h"
-                (ngModelChange)="updateWidgetField('h', $event)"
-              />
+              <input type="number" min="1" [ngModel]="widget.h" (ngModelChange)="updateWidgetField('h', $event)" />
             </label>
 
-            @if (widget.type === 'label' || widget.type === 'button' || widget.type === 'checkbox') {
+            @if (widget.type === 'label' || widget.type === 'button' || widget.type === 'checkbox' || widget.type === 'toggle') {
               <label class="wide">
                 <span>文本</span>
                 <input
@@ -480,7 +285,7 @@
               </label>
             }
 
-            @if (widget.type === 'rframe' || widget.type === 'button') {
+            @if (widget.type === 'button' || widget.type === 'frame' || widget.type === 'box') {
               <label>
                 <span>圆角</span>
                 <input
@@ -493,22 +298,14 @@
               </label>
             }
 
-            @if (widget.type === 'progress') {
+            @if (widget.type === 'progress' || widget.type === 'slider' || widget.type === 'value') {
               <label>
                 <span>最小</span>
-                <input
-                  type="number"
-                  [ngModel]="widget.min"
-                  (ngModelChange)="updateWidgetField('min', $event)"
-                />
+                <input type="number" [ngModel]="widget.min" (ngModelChange)="updateWidgetField('min', $event)" />
               </label>
               <label>
                 <span>最大</span>
-                <input
-                  type="number"
-                  [ngModel]="widget.max"
-                  (ngModelChange)="updateWidgetField('max', $event)"
-                />
+                <input type="number" [ngModel]="widget.max" (ngModelChange)="updateWidgetField('max', $event)" />
               </label>
               <label class="wide">
                 <span>数值</span>
@@ -522,7 +319,14 @@
               </label>
             }
 
-            @if (widget.type === 'button' || widget.type === 'checkbox') {
+            @if (widget.type === 'slider') {
+              <label>
+                <span>步进</span>
+                <input type="number" min="1" [ngModel]="widget.step" (ngModelChange)="updateWidgetField('step', $event)" />
+              </label>
+            }
+
+            @if (widget.type === 'button' || widget.type === 'checkbox' || widget.type === 'toggle') {
               <label class="toggle">
                 <input
                   type="checkbox"
@@ -531,6 +335,25 @@
                 />
                 <span>选中</span>
               </label>
+              <label class="wide">
+                <span>点击事件</span>
+                <select
+                  [ngModel]="widget.events.click?.targetPageId || ''"
+                  (ngModelChange)="setClickTarget(widget, $event)"
+                >
+                  <option value="">无</option>
+                  @for (page of pages(); track page.id) {
+                    <option [value]="page.id" [disabled]="page.id === selectedPageId()">
+                      跳转到 {{ page.name }}
+                    </option>
+                  }
+                </select>
+              </label>
+              @if (widget.events.click?.targetPageId) {
+                <button class="wide danger-button" type="button" (click)="clearClickTarget(widget)">
+                  清除连接
+                </button>
+              }
             }
 
             <label class="toggle">
@@ -550,8 +373,26 @@
               <span>锁定</span>
             </label>
           </div>
+        } @else if (selectedPage(); as page) {
+          <div class="field-grid">
+            <label class="wide">
+              <span>Page 名称</span>
+              <input [ngModel]="page.name" (ngModelChange)="updatePageField('name', $event)" />
+            </label>
+            <label>
+              <span>工作区 X</span>
+              <input type="number" [ngModel]="page.x" (ngModelChange)="updatePageField('x', $event)" />
+            </label>
+            <label>
+              <span>工作区 Y</span>
+              <input type="number" [ngModel]="page.y" (ngModelChange)="updatePageField('y', $event)" />
+            </label>
+            <button class="wide danger-button" type="button" (click)="removeSelectedPage()">
+              删除当前 page
+            </button>
+          </div>
         } @else {
-          <div class="empty-state">未选择组件</div>
+          <div class="empty-state">未选择 page 或组件</div>
         }
       }
     </section>

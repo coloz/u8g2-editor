@@ -2,10 +2,23 @@ import { Injectable } from '@angular/core';
 import {
   GeneratedBundle,
   GeneratedFile,
+  U8g2Page,
   U8g2Project,
   U8g2Widget,
   U8g2WidgetType
 } from '../models/editor.model';
+
+interface PageCodeInfo {
+  page: U8g2Page;
+  enumName: string;
+  widgetsName: string;
+}
+
+interface WidgetCodeInfo {
+  page: U8g2Page;
+  widget: U8g2Widget;
+  enumName: string;
+}
 
 @Injectable({ providedIn: 'root' })
 export class U8g2CodegenService {
@@ -24,22 +37,11 @@ export class U8g2CodegenService {
         content: `${JSON.stringify(project, null, 2)}\n`
       },
       {
-        key: 'libraryH',
-        name: 'U8g2Ui.h',
-        language: 'cpp',
-        content: U8G2_UI_HEADER
-      },
-      {
-        key: 'libraryCpp',
-        name: 'U8g2Ui.cpp',
-        language: 'cpp',
-        content: U8G2_UI_SOURCE
-      },
-      {
-        key: 'libraryProperties',
-        name: 'library.properties',
-        language: 'properties',
-        content: U8G2_UI_LIBRARY_PROPERTIES
+        key: 'readme',
+        name: 'README_U8g2UI.txt',
+        language: 'text',
+        content:
+          'Install the U8g2UI Arduino library from library/U8g2UI before compiling this sketch.\n'
       }
     ];
 
@@ -47,78 +49,196 @@ export class U8g2CodegenService {
   }
 
   private generateSketch(project: U8g2Project): string {
-    const screenIdentifier = toIdentifier(project.name);
-    const visibleWidgets = project.widgets.filter((widget) => widget.visible);
-    const widgetBlock =
-      visibleWidgets.length > 0
-        ? `static U8g2UiWidget ${screenIdentifier}Widgets[] = {
-${visibleWidgets.map((widget) => `  ${this.widgetInitializer(widget)}`).join(',\n')}
-};
+    const pageInfos = project.pages.map((page, index) => ({
+      page,
+      enumName: uniqueEnumName('PAGE', page.name || page.id, index),
+      widgetsName: `${toIdentifier(page.name || page.id)}Widgets`
+    }));
+    const widgetInfos = pageInfos.flatMap((pageInfo) =>
+      pageInfo.page.widgets
+        .filter((widget) => widget.visible)
+        .map((widget, index) => ({
+          page: pageInfo.page,
+          widget,
+          enumName: uniqueEnumName('W', `${pageInfo.page.name}_${widget.name || widget.id}`, index)
+        }))
+    );
 
-static const U8g2UiScreen ${screenIdentifier}Screen = {
-  ${project.width},
-  ${project.height},
-  ${screenIdentifier}Widgets,
-  ${visibleWidgets.length}
-};`
-        : `static const U8g2UiScreen ${screenIdentifier}Screen = {
-  ${project.width},
-  ${project.height},
-  nullptr,
-  0
-};`;
+    const pageEnum = pageInfos
+      .map((info, index) => `  ${info.enumName} = ${index + 1}`)
+      .join(',\n');
+    const widgetEnum = widgetInfos
+      .map((info, index) => `  ${info.enumName} = ${index + 1}`)
+      .join(',\n');
+    const widgetBlocks = pageInfos.map((info) => this.generateWidgetBlock(info, widgetInfos)).join('\n\n');
+    const pagesBlock = this.generatePagesBlock(pageInfos);
+    const eventBlock = this.generateEventCallback(pageInfos, widgetInfos);
 
     return `#include <Arduino.h>
 #include <U8g2lib.h>
-#include <U8g2Ui.h>
+#include <U8g2UI.h>
 
-// Replace this constructor with the exact one for your 12864 module when needed.
+// Replace this constructor with the exact one for your display module.
 U8G2_SSD1306_128X64_NONAME_F_HW_I2C u8g2(U8G2_R0, U8X8_PIN_NONE);
-U8g2Ui ui;
+U8g2UI ui;
 
-${widgetBlock}
+enum PageId : uint8_t {
+${pageEnum}
+};
+
+enum WidgetId : uint8_t {
+${widgetEnum || '  W_NONE = 0'}
+};
+
+static void onWidgetEvent(U8g2UI &ui, U8g2UIWidget &widget, const U8g2UIEvent &event);
+
+${widgetBlocks}
+
+${pagesBlock}
+
+${eventBlock}
 
 void setup() {
   u8g2.begin();
+
+  U8g2UIConfig config = U8g2UI::defaultConfig();
+  config.width = ${int(project.width)};
+  config.height = ${int(project.height)};
+  config.defaultPageTransition = U8G2UI_TRANSITION_PUSH_LEFT;
+  ui.begin(u8g2, appPages, sizeof(appPages) / sizeof(appPages[0]), config);
 }
 
 void loop() {
-  // Example of runtime data binding: update generated widgets before drawing.
-  // ${screenIdentifier}Widgets[0].text = "RUN";
-
-  u8g2.firstPage();
-  do {
-    ui.draw(u8g2, ${screenIdentifier}Screen);
-  } while (u8g2.nextPage());
+  // Map your real buttons or encoder to ui.handleKey(...), for example:
+  // ui.handleKey(U8G2UI_KEY_OK);
+  ui.render();
 }
 `;
   }
 
-  private widgetInitializer(widget: U8g2Widget): string {
+  private generateWidgetBlock(pageInfo: PageCodeInfo, widgetInfos: WidgetCodeInfo[]): string {
+    const visibleWidgets = pageInfo.page.widgets.filter((widget) => widget.visible);
+    if (visibleWidgets.length === 0) {
+      return `static U8g2UIWidget ${pageInfo.widgetsName}[] = {};`;
+    }
+
+    const rows = visibleWidgets.map((widget) => {
+      const widgetInfo = widgetInfos.find((info) => info.widget.id === widget.id);
+      return `  ${this.widgetInitializer(widget, widgetInfo?.enumName ?? 'W_NONE')}`;
+    });
+
+    return `static U8g2UIWidget ${pageInfo.widgetsName}[] = {
+${rows.join(',\n')}
+};`;
+  }
+
+  private generatePagesBlock(pageInfos: PageCodeInfo[]): string {
+    const rows = pageInfos.map((info) => {
+      const count = info.page.widgets.filter((widget) => widget.visible).length;
+      return `  { ${info.enumName}, U8G2UI_PAGE_WIDGETS, "${escapeCpp(
+        info.page.name
+      )}", ${info.widgetsName}, ${count}, nullptr, nullptr, nullptr, nullptr }`;
+    });
+
+    return `static const U8g2UIPage appPages[] = {
+${rows.join(',\n')}
+};`;
+  }
+
+  private generateEventCallback(pageInfos: PageCodeInfo[], widgetInfos: WidgetCodeInfo[]): string {
+    const pageById = new Map(pageInfos.map((info) => [info.page.id, info]));
+    const cases = widgetInfos
+      .map((info) => {
+        const targetId = info.widget.events.click?.targetPageId;
+        if (info.widget.events.click?.type !== 'gotoPage' || !targetId) {
+          return '';
+        }
+
+        const targetPage = pageById.get(targetId);
+        if (!targetPage) {
+          return '';
+        }
+
+        return `  case ${info.enumName}:
+    ui.setPage(${targetPage.enumName}, U8G2UI_TRANSITION_PUSH_LEFT);
+    break;`;
+      })
+      .filter(Boolean);
+
+    if (cases.length === 0) {
+      return `static void onWidgetEvent(U8g2UI &ui, U8g2UIWidget &widget, const U8g2UIEvent &event) {
+  (void)ui;
+  (void)widget;
+  (void)event;
+}`;
+    }
+
+    return `static void onWidgetEvent(U8g2UI &ui, U8g2UIWidget &widget, const U8g2UIEvent &event) {
+  if (event.type != U8G2UI_EVENT_CLICK) {
+    return;
+  }
+
+  switch (widget.id) {
+${cases.join('\n')}
+  default:
+    break;
+  }
+}`;
+  }
+
+  private widgetInitializer(widget: U8g2Widget, enumName: string): string {
     const type = U8G2_TYPE_MAP[widget.type];
-    const widgetName = toIdentifier(widget.name) === 'u8g2_ui' ? toIdentifier(widget.id) : toIdentifier(widget.name);
-    return `{ ${type}, ${int(widget.x)}, ${int(widget.y)}, ${int(widget.w)}, ${int(widget.h)}, ${int(
-      widget.radius
-    )}, ${int(widget.value)}, ${int(widget.min)}, ${int(widget.max)}, ${
-      widget.checked ? 'true' : 'false'
-    }, ${widget.font}, "${escapeCpp(widget.text)}", "${escapeCpp(widgetName)}" }`;
+    const callback = widget.events.click?.type === 'gotoPage' ? 'onWidgetEvent' : 'nullptr';
+    const flags = widgetFlags(widget);
+
+    return `{ ${enumName}, ${type}, { ${int(widget.x)}, ${int(widget.y)}, ${int(widget.w)}, ${int(
+      widget.h
+    )} }, ${textPointer(widget.text)}, nullptr, ${widget.font}, ${int(widget.value)}, ${int(
+      widget.min
+    )}, ${int(widget.max)}, ${int(widget.step)}, ${int(widget.radius)}, ${flags}, ${callback}, nullptr }`;
   }
 }
 
 const U8G2_TYPE_MAP: Record<U8g2WidgetType, string> = {
-  label: 'U8G2_UI_LABEL',
-  frame: 'U8G2_UI_FRAME',
-  box: 'U8G2_UI_BOX',
-  rframe: 'U8G2_UI_RFRAME',
-  line: 'U8G2_UI_LINE',
-  hline: 'U8G2_UI_HLINE',
-  circle: 'U8G2_UI_CIRCLE',
-  disc: 'U8G2_UI_DISC',
-  progress: 'U8G2_UI_PROGRESS',
-  button: 'U8G2_UI_BUTTON',
-  checkbox: 'U8G2_UI_CHECKBOX',
-  bitmap: 'U8G2_UI_BITMAP_PLACEHOLDER'
+  label: 'U8G2UI_WIDGET_LABEL',
+  value: 'U8G2UI_WIDGET_VALUE',
+  frame: 'U8G2UI_WIDGET_FRAME',
+  box: 'U8G2UI_WIDGET_BOX',
+  line: 'U8G2UI_WIDGET_LINE',
+  hline: 'U8G2UI_WIDGET_HLINE',
+  progress: 'U8G2UI_WIDGET_PROGRESS',
+  button: 'U8G2UI_WIDGET_BUTTON',
+  checkbox: 'U8G2UI_WIDGET_CHECKBOX',
+  toggle: 'U8G2UI_WIDGET_TOGGLE',
+  slider: 'U8G2UI_WIDGET_SLIDER',
+  icon: 'U8G2UI_WIDGET_ICON'
 };
+
+function widgetFlags(widget: U8g2Widget): string {
+  const flags: string[] = [];
+  if (['button', 'checkbox', 'toggle', 'slider'].includes(widget.type)) {
+    flags.push('U8G2UI_WIDGET_FOCUSABLE');
+  }
+  if (['button', 'value'].includes(widget.type)) {
+    flags.push('U8G2UI_WIDGET_CENTER_TEXT');
+  }
+  if (widget.checked) {
+    flags.push('U8G2UI_WIDGET_CHECKED');
+  }
+  if (!widget.visible) {
+    flags.push('U8G2UI_WIDGET_HIDDEN');
+  }
+
+  return flags.length ? `(uint8_t)(${flags.join(' | ')})` : '0';
+}
+
+function textPointer(value: string): string {
+  return value ? `"${escapeCpp(value)}"` : 'nullptr';
+}
+
+function uniqueEnumName(prefix: string, value: string, index: number): string {
+  return `${prefix}_${toIdentifier(value).toUpperCase()}_${index + 1}`;
+}
 
 function int(value: number): number {
   return Math.round(Number.isFinite(value) ? value : 0);
@@ -138,203 +258,3 @@ function toIdentifier(value: string): string {
 
   return normalized || 'u8g2_ui';
 }
-
-export const U8G2_UI_HEADER = `#ifndef U8G2_UI_H
-#define U8G2_UI_H
-
-#include <Arduino.h>
-#include <U8g2lib.h>
-
-enum U8g2UiWidgetType : uint8_t {
-  U8G2_UI_LABEL,
-  U8G2_UI_FRAME,
-  U8G2_UI_BOX,
-  U8G2_UI_RFRAME,
-  U8G2_UI_LINE,
-  U8G2_UI_HLINE,
-  U8G2_UI_CIRCLE,
-  U8G2_UI_DISC,
-  U8G2_UI_PROGRESS,
-  U8G2_UI_BUTTON,
-  U8G2_UI_CHECKBOX,
-  U8G2_UI_BITMAP_PLACEHOLDER
-};
-
-struct U8g2UiWidget {
-  U8g2UiWidgetType type;
-  int16_t x;
-  int16_t y;
-  int16_t w;
-  int16_t h;
-  uint8_t radius;
-  int16_t value;
-  int16_t min;
-  int16_t max;
-  bool checked;
-  const uint8_t *font;
-  const char *text;
-  const char *name;
-};
-
-struct U8g2UiScreen {
-  uint8_t width;
-  uint8_t height;
-  U8g2UiWidget *widgets;
-  uint8_t widgetCount;
-};
-
-class U8g2Ui {
-public:
-  void draw(U8G2 &u8g2, const U8g2UiScreen &screen);
-  U8g2UiWidget *find(U8g2UiScreen &screen, const char *name);
-
-private:
-  void drawWidget(U8G2 &u8g2, const U8g2UiWidget &widget);
-  void drawText(U8G2 &u8g2, const U8g2UiWidget &widget);
-  int16_t progressFillWidth(const U8g2UiWidget &widget);
-};
-
-#endif
-`;
-
-export const U8G2_UI_SOURCE = `#include "U8g2Ui.h"
-#include <string.h>
-
-static int16_t uiMin(int16_t a, int16_t b) {
-  return a < b ? a : b;
-}
-
-static int16_t uiMax(int16_t a, int16_t b) {
-  return a > b ? a : b;
-}
-
-void U8g2Ui::draw(U8G2 &u8g2, const U8g2UiScreen &screen) {
-  for (uint8_t i = 0; i < screen.widgetCount; i++) {
-    drawWidget(u8g2, screen.widgets[i]);
-  }
-}
-
-U8g2UiWidget *U8g2Ui::find(U8g2UiScreen &screen, const char *name) {
-  if (name == nullptr) {
-    return nullptr;
-  }
-
-  for (uint8_t i = 0; i < screen.widgetCount; i++) {
-    if (screen.widgets[i].name != nullptr && strcmp(screen.widgets[i].name, name) == 0) {
-      return &screen.widgets[i];
-    }
-  }
-
-  return nullptr;
-}
-
-void U8g2Ui::drawWidget(U8G2 &u8g2, const U8g2UiWidget &widget) {
-  u8g2.setDrawColor(1);
-
-  switch (widget.type) {
-  case U8G2_UI_LABEL:
-    drawText(u8g2, widget);
-    break;
-  case U8G2_UI_FRAME:
-    u8g2.drawFrame(widget.x, widget.y, widget.w, widget.h);
-    break;
-  case U8G2_UI_BOX:
-    u8g2.drawBox(widget.x, widget.y, widget.w, widget.h);
-    break;
-  case U8G2_UI_RFRAME:
-    u8g2.drawRFrame(widget.x, widget.y, widget.w, widget.h, widget.radius);
-    break;
-  case U8G2_UI_LINE:
-    u8g2.drawLine(widget.x, widget.y, widget.x + widget.w, widget.y + widget.h);
-    break;
-  case U8G2_UI_HLINE:
-    u8g2.drawHLine(widget.x, widget.y, widget.w);
-    break;
-  case U8G2_UI_CIRCLE:
-    u8g2.drawCircle(widget.x + widget.w / 2, widget.y + widget.h / 2, uiMin(widget.w, widget.h) / 2);
-    break;
-  case U8G2_UI_DISC:
-    u8g2.drawDisc(widget.x + widget.w / 2, widget.y + widget.h / 2, uiMin(widget.w, widget.h) / 2);
-    break;
-  case U8G2_UI_PROGRESS:
-    u8g2.drawFrame(widget.x, widget.y, widget.w, widget.h);
-    if (widget.w > 2 && widget.h > 2) {
-      u8g2.drawBox(widget.x + 1, widget.y + 1, progressFillWidth(widget), widget.h - 2);
-    }
-    break;
-  case U8G2_UI_BUTTON: {
-    const bool filled = widget.checked;
-    if (filled) {
-      u8g2.drawRBox(widget.x, widget.y, widget.w, widget.h, widget.radius);
-      u8g2.setDrawColor(0);
-    } else {
-      u8g2.drawRFrame(widget.x, widget.y, widget.w, widget.h, widget.radius);
-    }
-    drawText(u8g2, widget);
-    u8g2.setDrawColor(1);
-    break;
-  }
-  case U8G2_UI_CHECKBOX:
-    u8g2.drawFrame(widget.x, widget.y, 7, 7);
-    if (widget.checked) {
-      u8g2.drawLine(widget.x + 1, widget.y + 3, widget.x + 3, widget.y + 5);
-      u8g2.drawLine(widget.x + 3, widget.y + 5, widget.x + 6, widget.y + 1);
-    }
-    if (widget.text != nullptr) {
-      if (widget.font != nullptr) {
-        u8g2.setFont(widget.font);
-      }
-      u8g2.drawUTF8(widget.x + 10, widget.y + 7, widget.text);
-    }
-    break;
-  case U8G2_UI_BITMAP_PLACEHOLDER:
-    u8g2.drawFrame(widget.x, widget.y, widget.w, widget.h);
-    u8g2.drawLine(widget.x, widget.y, widget.x + widget.w, widget.y + widget.h);
-    u8g2.drawLine(widget.x + widget.w, widget.y, widget.x, widget.y + widget.h);
-    break;
-  }
-}
-
-void U8g2Ui::drawText(U8G2 &u8g2, const U8g2UiWidget &widget) {
-  if (widget.text == nullptr) {
-    return;
-  }
-
-  if (widget.font != nullptr) {
-    u8g2.setFont(widget.font);
-  }
-
-  if (widget.type == U8G2_UI_BUTTON) {
-    const int16_t width = u8g2.getUTF8Width(widget.text);
-    const int16_t x = widget.x + uiMax(1, (widget.w - width) / 2);
-    const int16_t y = widget.y + widget.h - 4;
-    u8g2.drawUTF8(x, y, widget.text);
-    return;
-  }
-
-  u8g2.drawUTF8(widget.x, widget.y + widget.h - 2, widget.text);
-}
-
-int16_t U8g2Ui::progressFillWidth(const U8g2UiWidget &widget) {
-  const int16_t range = widget.max - widget.min;
-  if (range <= 0) {
-    return 0;
-  }
-
-  const int16_t value = constrain(widget.value, widget.min, widget.max);
-  const int16_t innerWidth = uiMax(0, widget.w - 2);
-  return (int32_t)(value - widget.min) * innerWidth / range;
-}
-`;
-
-export const U8G2_UI_LIBRARY_PROPERTIES = `name=U8g2Ui
-version=0.1.0
-author=Aily Project
-maintainer=Aily Project
-sentence=Tiny generated UI runtime for Arduino U8g2 monochrome displays.
-paragraph=Draws editor-generated widgets on 128x64 U8g2 displays with a small C++ API.
-category=Display
-url=https://example.invalid/u8g2-ui
-architectures=*
-depends=U8g2
-`;
